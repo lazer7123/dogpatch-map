@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dogpatch recon</title>
+<meta name="claude:search" content="A 3D map of the blocks around 615 22nd St in San Francisco's Dogpatch, with a floating tag over every business. Click a tag to see what the company does, funding, headcount and sources. Dark tactical HUD styling over photoreal or extruded 3D buildings.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/cesium@1.124.0/Build/Cesium/Widgets/widgets.css" rel="stylesheet">
+<style>
+:root{--bg:#04080a;--panel:rgba(6,14,17,.86);--line:rgba(120,230,255,.28);--ink:#d9f4fa;--dim:#7fa6b0;--hot:#ff2e7e;--cy:#5ce1ff;--mono:'JetBrains Mono',ui-monospace,monospace;--sans:Inter,system-ui,sans-serif}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1.45 var(--sans);overflow:hidden}
+#map{position:absolute;inset:0}
+.cesium-viewer-bottom{left:auto!important;right:8px;bottom:4px!important}
+.cesium-credit-textContainer,.cesium-credit-expand-link{font:11px var(--sans)!important;color:var(--dim)!important}
+button,input{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<style>
+#hud{position:absolute;inset:0;pointer-events:none;font-family:var(--mono)}
+#hud .c{position:absolute;width:28px;height:28px;border:2px solid var(--cy);opacity:.7}
+#hud .tl{top:12px;left:12px;border-right:0;border-bottom:0}#hud .tr{top:12px;right:12px;border-left:0;border-bottom:0}
+#hud .bl{bottom:12px;left:12px;border-right:0;border-top:0}#hud .br{bottom:12px;right:12px;border-left:0;border-top:0}
+#cross{position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px 0 0 -22px;opacity:.5}
+#scan{position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(0,0,0,.12) 0 1px,transparent 1px 3px);mix-blend-mode:multiply}
+#tele{position:absolute;right:24px;top:22px;text-align:right;font-size:11px;color:var(--dim);line-height:1.6}
+#tele b{color:var(--cy);font-weight:600}
+#title{position:absolute;left:24px;top:20px;pointer-events:auto}
+#title h1{margin:0;font:600 18px/1.1 var(--mono);color:var(--ink)}
+#title p{margin:4px 0 0;font-size:11px;color:var(--dim)}
+#title .rec{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--hot);margin-right:6px;animation:blink 1.4s infinite}
+@keyframes blink{50%{opacity:.2}}
+</style>
+<div id="hud">
+  <div id="scan"></div>
+  <div class="c tl"></div><div class="c tr"></div><div class="c bl"></div><div class="c br"></div>
+  <svg id="cross" viewBox="0 0 44 44" fill="none" stroke="#5ce1ff" stroke-width="1.5"><circle cx="22" cy="22" r="9"/><path d="M22 0v12M22 32v12M0 22h12M32 22h12"/></svg>
+  <div id="title"><h1><span class="rec"></span>DOGPATCH // 615 22ND ST</h1><p id="sub">American Industrial Center · ~400 m radius · <span id="count">0</span> tagged</p></div>
+  <div id="tele">LAT <b id="tLat">--</b><br>LON <b id="tLon">--</b><br>ALT <b id="tAlt">--</b><br>HDG <b id="tHdg">--</b><br><span id="tClock">--</span></div>
+</div>
+
+<style>
+#side{position:absolute;left:24px;top:84px;bottom:24px;width:290px;display:flex;flex-direction:column;gap:8px;pointer-events:auto}
+.box{background:var(--panel);border:1px solid var(--line);backdrop-filter:blur(6px)}
+#search{width:100%;padding:10px 12px;font:16px var(--mono);background:transparent;border:0;border-bottom:1px solid var(--line);outline:none}
+#search:focus{background:rgba(92,225,255,.07)}
+#cats{display:flex;flex-wrap:wrap;gap:6px;padding:8px}
+.chip{display:flex;align-items:center;gap:6px;padding:6px 10px;min-height:44px;border:1px solid var(--line);background:transparent;cursor:pointer;font:12px var(--mono)}
+.chip i{width:9px;height:9px;border-radius:2px}
+.chip[aria-pressed=false]{opacity:.4}
+.chip:focus-visible,.btn:focus-visible,#list button:focus-visible{outline:2px solid var(--cy);outline-offset:1px}
+#listbox{flex:1;overflow:auto}
+#list{list-style:none;margin:0;padding:0}
+#list button{display:flex;width:100%;gap:8px;align-items:baseline;text-align:left;padding:9px 12px;min-height:44px;border:0;border-bottom:1px solid rgba(120,230,255,.08);background:transparent;cursor:pointer}
+#list button:hover,#list button[aria-current=true]{background:rgba(92,225,255,.1)}
+#list i{flex:none;width:8px;height:8px;border-radius:2px;transform:translateY(-1px)}
+#list span{flex:1;font-size:13px}
+#list small{color:var(--dim);font:11px var(--mono)}
+#tools{display:flex;flex-wrap:wrap;gap:6px;padding:8px}
+.btn{padding:8px 10px;min-height:44px;border:1px solid var(--line);background:rgba(0,0,0,.3);cursor:pointer;font:12px var(--mono)}
+.btn[aria-pressed=true]{background:var(--cy);color:#001318;border-color:var(--cy)}
+.btn.hot{border-color:var(--hot);color:#ffd2e2}
+@media(max-width:760px){#side{top:auto;left:8px;right:8px;bottom:8px;width:auto;height:42vh}#cats{flex-wrap:nowrap;overflow-x:auto}.chip{flex:none}#tele,#cross{display:none}#title{left:14px;top:12px}#title h1{font-size:14px}}
+</style>
+<aside id="side">
+  <div class="box">
+    <input id="search" type="search" placeholder="search targets…" autocomplete="off" aria-label="Search businesses">
+    <div id="cats"></div>
+  </div>
+  <div class="box" id="listbox"><ul id="list"></ul></div>
+  <div class="box" id="tools">
+    <button class="btn" id="bHome" type="button">HOME</button>
+    <button class="btn" id="bOrbit" type="button" aria-pressed="false">ORBIT</button>
+    <button class="btn" id="bMode" type="button">VIEW: NORMAL</button>
+    <button class="btn hot" id="bPhoto" type="button">PHOTOREAL</button>
+  </div>
+</aside>
+
+<style>
+#info{position:absolute;right:24px;top:140px;width:360px;max-height:calc(100% - 170px);overflow:auto;pointer-events:auto;padding:18px 18px 14px;display:none}
+#info.on{display:block}
+#info .k{font:11px var(--mono);color:var(--dim);margin:0 0 4px}
+#info h2{margin:0 0 6px;font:600 24px/1.1 var(--sans)}
+#info .what{margin:0 0 14px;color:#bfe3ea}
+#info dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;margin:0 0 14px;font-size:13px}
+#info dt{font:11px var(--mono);color:var(--dim);padding-top:2px}
+#info dd{margin:0}
+#info .big{font:600 15px/1.35 var(--mono);color:var(--cy)}
+#info a{color:var(--cy)}
+#info .src{font-size:12px;color:var(--dim);border-top:1px solid var(--line);padding-top:10px}
+#info .src a{display:block;overflow-wrap:anywhere}
+#close{position:absolute;right:6px;top:6px;width:44px;height:44px;border:0;background:transparent;cursor:pointer;font:20px var(--mono);color:var(--dim)}
+@media(max-width:760px){#info{left:8px;right:8px;top:56px;width:auto;max-height:46vh}body:has(#info.on) #listbox,body:has(#info.on) #cats{display:none}body:has(#info.on) #side{height:auto}}
+</style>
+<section id="info" class="box" aria-live="polite">
+  <button id="close" type="button" aria-label="Close details">×</button>
+  <div id="infoBody"></div>
+</section>
+
+<style>
+#dlg{position:absolute;inset:0;display:none;place-items:center;background:rgba(0,0,0,.6);pointer-events:auto}
+#dlg.on{display:grid}
+#dlg .box{width:min(520px,92vw);padding:22px}
+#dlg h3{margin:0 0 8px;font:600 18px var(--mono)}
+#dlg ol{padding-left:20px;color:#bfe3ea;font-size:13px}
+#dlg input{width:100%;padding:10px;font:16px var(--mono);background:#000;border:1px solid var(--line);margin:6px 0 12px}
+#dlg .row{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+#toast{position:absolute;left:50%;bottom:28px;transform:translateX(-50%);padding:10px 14px;font:12px var(--mono);display:none;pointer-events:none;max-width:90vw}
+#toast.on{display:block}
+</style>
+<div id="dlg" role="dialog" aria-modal="true" aria-labelledby="dlgT">
+  <div class="box">
+    <h3 id="dlgT">PHOTOREAL 3D (free)</h3>
+    <p style="margin:0 0 8px;font-size:13px;color:var(--dim)">Google's photorealistic city mesh, streamed free through a Cesium ion Community account. No credit card, no Google Cloud billing.</p>
+    <ol>
+      <li>Sign up at <a href="https://ion.cesium.com/signup" style="color:var(--cy)">ion.cesium.com</a> (Community plan).</li>
+      <li>Asset Depot → search “Google Photorealistic 3D Tiles” → <b>Add to my assets</b>.</li>
+      <li>Access Tokens → Create token → under Allowed URLs add this page's address.</li>
+      <li>Paste the token below. It's kept only in this browser.</li>
+    </ol>
+    <label for="tok" style="font:11px var(--mono);color:var(--dim)">CESIUM ION ACCESS TOKEN</label>
+    <input id="tok" type="password" autocomplete="off" spellcheck="false">
+    <div class="row">
+      <button class="btn" id="tokClear" type="button">USE TACTICAL</button>
+      <button class="btn" id="tokCancel" type="button">CANCEL</button>
+      <button class="btn" id="tokSave" type="button" aria-pressed="true">LOAD PHOTOREAL</button>
+    </div>
+  </div>
+</div>
+<div id="toast" class="box"></div>
+
+<script>
+// Optional: bake a token restricted (Allowed URLs) to this site so visitors skip the dialog.
+window.ION_TOKEN = '';
+window.CESIUM_BASE_URL = 'https://cdn.jsdelivr.net/npm/cesium@1.124.0/Build/Cesium/';
+
+// Where the map centers: 615 22nd St, Unit 244 (moss robotics)
+const HQ = {lat: 37.757872, lon: -122.387696};
+
+const CATS = {
+  startup: {label: 'Startups & tech', color: '#ff2e7e'},
+  food:    {label: 'Food & drink',    color: '#ffb547'},
+  retail:  {label: 'Shops & makers',  color: '#5ce1ff'},
+  culture: {label: 'Culture & fitness', color: '#b69cff'},
+  service: {label: 'Services',        color: '#7dffb0'}
+};
+
+// Researched profiles. Figures are what public sources reported as of the date shown.
+const STARTUPS = [
+  {id:'moss', name:'moss robotics', lat:37.757872, lon:-122.387696, addr:'615 22nd St, Unit 244 (American Industrial Center)', web:'https://www.moss.ag',
+   what:'AI + robotics platform that measures nursery crops in bulk (tree counts, calipers) and turns field data into inventory.',
+   raised:'$600K disclosed + seed round (Mar 2026, amount undisclosed)', stage:'Seed', investors:'Analog Ventures, Spider Capital', emp:'8', founded:'2023',
+   people:'Di Hu (CEO), Shrijit Singh (CTO) — both CMU Robotics MRSD 2023', hq:true,
+   src:[['PitchBook profile','https://pitchbook.com/profiles/company/615965-14'],['Crunchbase','https://www.crunchbase.com/organization/moss-ef0c/financial_details'],['Spider Capital portfolio','https://www.spidercapital.com/portfolio/moss']], asof:'Dec 2026'},
+  {id:'yc', name:'Y Combinator', lat:37.76081, lon:-122.38634, addr:'560 & 580 20th St (Union Iron Works buildings, Pier 70)', web:'https://www.ycombinator.com',
+   what:'The startup accelerator behind Stripe and Airbnb. Moved its home base from Mountain View to these two Dogpatch buildings in 2023; batch founders work out of 560, 580 hosts events.',
+   raised:'n/a (investor)', stage:'Accelerator', investors:'—', emp:'—', founded:'2005',
+   src:[['Potrero View on the YC campus','https://www.potreroview.net/?p=9707'],['Fortune: YC moves to Pier 70','https://fortune.com/2024/01/12/garry-tan-founders-y-combinator-headquarters']], asof:'Nov 2025'},
+  {id:'sosv', name:'SOSV SF (formerly IndieBio)', lat:37.757018, lon:-122.387985, addr:'2565 3rd St, 3rd floor (AIC South Building)', web:'https://sosv.com',
+   what:'Pre-seed deep-tech and biotech program with shared wet labs, chem lab and food lab. Renamed from IndieBio SF to SOSV SF in March 2026.',
+   raised:'n/a (investor) — historically $250K+ per company', stage:'Accelerator', investors:'SOSV', emp:'—', founded:'2015',
+   src:[['SOSV: the AIC space','https://sosv.com/?p=16301'],['SOSV: IndieBio renamed','https://sosv.com/?p=212'],['TechCrunch: program terms','https://techcrunch.com/?p=2126458']], asof:'Mar 2026'},
+  {id:'wildtype', name:'Wildtype', lat:37.757018, lon:-122.387985, addr:'AIC South Building, 3rd floor (per SOSV); directories also list 2325 3rd St Ste 209 and 953 Indiana St', web:'https://www.wildtypefoods.com',
+   what:'Cultivated salmon grown from fish cells in brewery-style tanks; its “Fishery” is a converted Dogpatch microbrewery.',
+   raised:'~$123–127M (incl. $100M Series B, Feb 2022, led by L Catterton)', stage:'Series B', investors:'L Catterton, CRV, Spark Capital, Temasek, Cargill', emp:'~64', founded:'2016',
+   src:[['Tracxn','https://tracxn.com/d/companies/wild-type/__uRLDdUiyK0s17LqGYXt-jWHms1S7lGTLDrHED4-wkoA'],['TechCrunch: $100M Series B','https://techcrunch.com/2022/02/22/can-100-million-get-wildtypes-cell-grown-salmon-into-the-wild'],['Built In','https://builtin.com/company/wildtype']], asof:'Nov 2026'},
+  {id:'blacksheep', name:'Black Sheep Foods', lat:37.757018, lon:-122.387985, addr:'2565 3rd St (AIC South Building)', web:'http://www.blacksheepfoods.com',
+   what:'Textured plant protein (“DualTexture”) for hybrid and plant-based meat products; started with a plant-based lamb.',
+   raised:'~$22.5M', stage:'Series A', investors:'—', emp:'2–27 (sources differ)', founded:'2019',
+   src:[['CB Insights','https://www.cbinsights.com/company/black-sheep-foods'],['LinkedIn','https://linkedin.com/company/blacksheepeat']], asof:'2026'},
+  {id:'pawco', name:'PawCo Foods', lat:37.757018, lon:-122.387985, addr:'2565 3rd St (AIC South Building)', web:'https://www.mypawco.com',
+   what:'Plant-based fresh dog food, founded by a former Impossible Foods scientist.',
+   raised:'$2M seed (Feb 2024)', stage:'Seed', investors:'Elevate Ventures; angels incl. Arash Ferdowsi (Dropbox)', emp:'24 (2025)', founded:'2021',
+   src:[['Business Wire: $2M seed','https://www.businesswire.com/news/home/20240229917765/en'],['PitchBook','https://pitchbook.com/profiles/company/503158-69']], asof:'2025'},
+  {id:'peak', name:'Peak Design', lat:37.75985, lon:-122.38790, addr:'2325 3rd St, Ste 410 (AIC North Building)', web:'https://www.peakdesign.com',
+   what:'Camera bags, tripods and travel gear. Built on crowdfunding and has stayed investor-free; in the AIC since 2011.',
+   raised:'None (investor-free)', stage:'Bootstrapped', investors:'—', emp:'~63', founded:'2011',
+   src:[['Peak Design journal: AIC office','https://journal.peakdesign.com/new-old-digs'],['ZoomInfo','https://www.zoominfo.com/c/peak-design/348202378'],['Built In SF','https://www.builtinsf.com/company/peak-design']], asof:'2026'},
+  {id:'gusto', name:'Gusto', lat:37.760415, lon:-122.384823, addr:'525 20th St', web:'https://gusto.com',
+   what:'Payroll, benefits and HR software for small businesses. YC founders pop over with payroll questions.',
+   raised:'~$773M; last valued $10B (May 2022)', stage:'Late stage', investors:'86 reported', emp:'~4,400 (May 2026)', founded:'2011',
+   src:[['Silicon Valley Investclub','https://siliconvalleyinvestclub.com/vi/companies/gusto/'],['Komo directory (HQ, headcount)','https://komo.ai/directory/gusto-offices']], asof:'Aug 2026'},
+  {id:'simbe', name:'Simbe Robotics', lat:37.7559, lon:-122.390641, addr:'1155 Indiana St (per OpenStreetMap; company lists HQ at 385 Oyster Point Blvd, South SF)', web:'https://www.simberobotics.com',
+   what:'Tally, an autonomous robot that scans store shelves for stock-outs and price errors. A useful comp for selling inventory robots.',
+   raised:'~$104M (incl. $50M Series C, Oct 2024)', stage:'Series C', investors:'Goldman Sachs Alternatives, Eclipse, Venrock, SOSV', emp:'~70–112', founded:'2014',
+   src:[['CB Insights','https://www.cbinsights.com/company/simbe-robotics'],['Fortune: Series C','https://dc.fortune.com/2024/10/24/goldman-sachs-simbe-series-c-robot-business/']], asof:'2026'},
+  {id:'gc', name:'General Catalyst', lat:37.758722, lon:-122.384282, addr:'Pier 70, Building 12 — entire 3rd floor', web:'https://www.generalcatalyst.com',
+   what:'Venture capital firm. Signed a 70,000 sq ft lease for the whole third floor of Pier 70’s Building 12.',
+   raised:'n/a (investor)', stage:'VC firm', investors:'—', emp:'—', founded:'2000',
+   src:[['The Real Deal, Jan 2026','https://therealdeal.com/san-francisco/2026/01/27/vc-firm-joins-pier-70-in-significant-office-lease']], asof:'Jan 2026'}
+];
+
+// Dogpatch tech with no confirmed street address (shown in the list, not pinned).
+const NEARBY = [
+  {name:'Dimensional', what:'Open-source operating system for general-purpose robots (dimOS).', raised:'$30M, Series A', emp:'11–50', src:'https://standout.work/companies/dimensional'},
+  {name:'SnapMagic', what:'AI copilot for electronics design (YC S15).', raised:'—', emp:'~26–32', src:'https://www.ycombinator.com/companies/snapmagic'}
+];
+
+// Every named business within ~340 m, from OpenStreetMap. [name, cat, lat, lon, address, website, note]
+const OSM = [
+  ['Wooly Pig','food',37.760627,-122.388401,'2295 3rd St','https://woolypigsf.com','Café'],
+  ['Dogpatch Saloon','food',37.758036,-122.388526,'2496 3rd St','','Bar'],
+  ['Piccino','food',37.75773,-122.390025,'801 22nd St','','Italian restaurant'],
+  ["Reno's",'food',37.758022,-122.388831,'728 22nd St','','Liquor store'],
+  ['Jolt and Bolt','food',37.760084,-122.388215,'2325 3rd St','','Coffee, bakery, sandwiches'],
+  ["Olivier's",'food',37.758384,-122.387484,'1074 Illinois St','','Butcher'],
+  ['Serpentine','food',37.758059,-122.388158,'2495 3rd St','','Californian restaurant'],
+  ['Honeybear Boba','food',37.757768,-122.389394,'801 22nd St','https://www.honeybearbobaco.com/','Bubble tea'],
+  ['Just For You','food',37.758017,-122.388904,'732 22nd St','https://www.justforyoucafe.com/index.html','Diner'],
+  ['Triple Aught Design','retail',37.758066,-122.38807,'660 22nd St','https://tripleaughtdesign.com/','Technical outdoor apparel, designed in SF'],
+  ['Dogpatch Boulders','culture',37.75663,-122.387772,'2573 3rd St','https://touchstoneclimbing.com/dogpatch-boulders/','Bouldering gym (Touchstone Climbing)'],
+  ['Humphry Slocombe','food',37.757834,-122.388076,'699 22nd St','https://humphryslocombe.com','Ice cream'],
+  ['Dodo Case','retail',37.757496,-122.388055,'AIC South Building','','Handmade cases and bindery'],
+  ['N.I.C.E. Collective','retail',37.757186,-122.387987,'AIC South Building','','Clothing'],
+  ['Museum of Craft and Design','culture',37.756927,-122.387959,'2569 3rd St','https://sfmcd.org/','Museum of contemporary craft and design'],
+  ['Souvla','food',37.757711,-122.38806,'2505 3rd St','https://souvla.com/location/the-dogpatch','Greek'],
+  ['Together Lounge','food',37.758181,-122.388527,'2490 3rd St','','Bar'],
+  ['Restoration Hardware','retail',37.760774,-122.387342,'590 20th St','','Furniture gallery'],
+  ['Happy Cow Creamery & Tea','food',37.760699,-122.38842,'2291 3rd St','','Bubble tea'],
+  ['Blendsville','service',37.7597,-122.38823,'2341 3rd St','','Hair salon'],
+  ['Sohn','food',37.757357,-122.388036,'2535 3rd St','https://www.sohnsf.com/','Coffee'],
+  ['Piccino Coffee Bar','food',37.757735,-122.389934,'22nd & Tennessee','','Coffee'],
+  ['Velocipede Cyclery','retail',37.759281,-122.388251,'2405 3rd St','https://www.velocipedecyclery.com/','Bike shop'],
+  ['Letterform Archive','culture',37.759825,-122.388244,'2325 3rd St','https://letterformarchive.org/','Lettering and graphic design museum'],
+  ["Marcella's Lasagneria",'food',37.758041,-122.389121,'1099 Tennessee St','','Italian'],
+  ['The Cheese School of San Francisco','culture',37.757373,-122.38804,'2535 3rd St','https://thecheeseschool.com/','Cheese classes'],
+  ['Third Rail','food',37.76063,-122.388354,'628 20th St','https://www.thirdrailbarsf.com/','Cocktails and jerky — the after-work YC bar'],
+  ['The Plant','food',37.759882,-122.38824,'2335 3rd St','https://theplantcafe.com','Organic café'],
+  ['Bandit','food',37.760626,-122.388168,'3rd & 20th','','Café'],
+  ['The Sea Star','food',37.760744,-122.388414,'2289 3rd St','https://theseastarsf.com','Bar'],
+  ['Dogpatch Games','retail',37.758116,-122.389132,'1095 Tennessee St','https://www.dogpatch.games/','Game store'],
+  ['CoffeeShop','food',37.757925,-122.390385,'900 22nd St','https://www.coffeeshopsf.com','Coffee'],
+  ['Long Bridge Pizza Company','food',37.759478,-122.388276,'2347 3rd St','https://www.longbridgepizza.com/','Pizza'],
+  ['Mainstay Markets','food',37.757873,-122.387876,'655 22nd St','https://www.mainstaymarkets.com/','Corner market'],
+  ['Shipyard K9 Supplies','retail',37.757841,-122.387939,'657 22nd St','https://www.shipyardk9.com','Pet supplies'],
+  ['hugomento','retail',37.757822,-122.388904,'795 22nd St','https://www.hugomento.com/','Storied art and objects'],
+  ['Body Manipulations','service',37.758571,-122.388147,'2455 3rd St','https://bodym.com/','Tattoo and piercing'],
+  ['Rickshaw Bagworks','retail',37.757919,-122.39054,'904 22nd St','https://rickshawbags.com','Bags, made in SF'],
+  ['Neighbor Bakehouse','food',37.759597,-122.388188,'2343 3rd St','','Bakery'],
+  ['Cru Cacao Works','food',37.757795,-122.388109,'699 22nd St','','Chocolate'],
+  ['Zus','retail',37.758819,-122.388189,'2435 3rd St','','Clothing'],
+  ['La Fromagerie','food',37.758934,-122.3882,'2425 3rd St','https://lafromageriesf.com/','Cheese shop'],
+  ['Revel','retail',37.759043,-122.388216,'2421 3rd St','','Plants and garden'],
+  ['Domaine SF','food',37.75992,-122.388244,'2331 3rd St','https://domainesf.com/','Wine shop'],
+  ['Scuderia','retail',37.758475,-122.383908,'1070 Maryland St (Pier 70 Bldg 12)','https://scuderiawest.com/','Motorcycle dealer'],
+  ['Breadbelly','food',37.758453,-122.384142,'1070 Maryland St (Pier 70 Bldg 12)','https://www.breadbellysf.com/','Asian American bakery'],
+  ['Standard Deviant Brewing','food',37.758837,-122.383927,'1070 Maryland St (Pier 70 Bldg 12)','','Taproom'],
+  ['Bay Padel','culture',37.758444,-122.384317,'1070 Maryland St (Pier 70 Bldg 12)','','Padel and pickleball courts'],
+  ["HPC Dutchman's Flat",'retail',37.757326,-122.388554,'2542 3rd St','','Cannabis dispensary'],
+  ['Dogpatch Barber & Shave','service',37.756431,-122.388395,'2632 3rd St','https://www.dogpatchbarbershop.com/','Barber'],
+  ['Betty Zlatchin Catering','food',37.755563,-122.390503,'1177 Indiana St','https://www.bettyzlatchin.com/','Caterer']
+];
+</script>
+<script src="https://cdn.jsdelivr.net/npm/cesium@1.124.0/Build/Cesium/Cesium.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const toast = (msg, ms = 3500) => { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), ms); };
+const store = { get(k){ try { return localStorage.getItem(k); } catch { return null; } }, set(k,v){ try { v ? localStorage.setItem(k,v) : localStorage.removeItem(k); } catch {} } };
+
+// ---- data ----
+const places = [
+  ...STARTUPS.map(s => ({...s, cat:'startup', startup:true})),
+  ...OSM.map(([name,cat,lat,lon,addr,web,note], i) => ({id:'o'+i, name, cat, lat, lon, addr, web, note}))
+];
+const dist = (a, b) => { const R=6371000, r=Math.PI/180, dLa=(b.lat-a.lat)*r, dLo=(b.lon-a.lon)*r; const x=Math.sin(dLa/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dLo/2)**2; return 2*R*Math.asin(Math.sqrt(x)); };
+places.forEach(p => p.d = Math.round(dist(HQ, p)));
+// stack co-located tags so they don't sit on top of each other
+const anchors = [];
+places.forEach(p => { const a = anchors.find(a => dist(a, p) < 12); if (a) p.stack = ++a.n; else { anchors.push({lat:p.lat, lon:p.lon, n:0}); p.stack = 0; } });
+$('count').textContent = places.length;
+
+// ---- viewer ----
+Cesium.Ion.defaultAccessToken = ''; // never use Cesium's demo token
+const viewer = new Cesium.Viewer('map', {
+  baseLayer: false, baseLayerPicker:false, geocoder:false, homeButton:false, sceneModePicker:false,
+  navigationHelpButton:false, animation:false, timeline:false, fullscreenButton:false,
+  infoBox:false, selectionIndicator:false, requestRenderMode:false
+});
+const scene = viewer.scene, globe = scene.globe;
+scene.backgroundColor = Cesium.Color.fromCssColorString('#04080a');
+globe.baseColor = Cesium.Color.fromCssColorString('#061014');
+scene.skyAtmosphere.show = false; scene.fog.enabled = false; globe.showGroundAtmosphere = false;
+if (scene.skyBox) scene.skyBox.show = false;
+scene.sun.show = false; scene.moon.show = false;
+globe.depthTestAgainstTerrain = false;
+scene.screenSpaceCameraController.minimumZoomDistance = 25;
+
+// ---- tactical base: dark streets + grid ----
+const darkLayer = new Cesium.ImageryLayer(new Cesium.UrlTemplateImageryProvider({
+  url:'https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}.png', subdomains:'abcd', maximumLevel:19,
+  credit:'© OpenStreetMap contributors © CARTO'
+}));
+const gridLayer = new Cesium.ImageryLayer(new Cesium.GridImageryProvider({
+  cells:8, color:Cesium.Color.fromCssColorString('#5ce1ff').withAlpha(.25), glowColor:Cesium.Color.TRANSPARENT,
+  backgroundColor:Cesium.Color.TRANSPARENT, glowWidth:0
+}), {alpha:.35});
+viewer.imageryLayers.add(darkLayer); viewer.imageryLayers.add(gridLayer);
+
+// ---- OSM building footprints (tactical mode) ----
+const buildings = new Cesium.CustomDataSource('buildings'); viewer.dataSources.add(buildings);
+let footprints = [];
+const inPoly = (x, y, pts) => { let c=false; for (let i=0,j=pts.length-1;i<pts.length;j=i++){ const [xi,yi]=pts[i],[xj,yj]=pts[j]; if(((yi>y)!==(yj>y)) && x < (xj-xi)*(y-yi)/(yj-yi)+xi) c=!c; } return c; };
+async function loadBuildings(){
+  const q = `[out:json][timeout:60];way["building"](around:460,${HQ.lat},${HQ.lon});out tags geom;`;
+  const hosts = ['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
+  for (const h of hosts) {
+    try {
+      const ac = new AbortController(), to = setTimeout(() => ac.abort(), 15000);
+      const r = await fetch(h, {method:'POST', body:'data='+encodeURIComponent(q), headers:{'Content-Type':'application/x-www-form-urlencoded'}, signal:ac.signal});
+      clearTimeout(to);
+      if (!r.ok) continue;
+      const j = await r.json();
+      footprints = j.elements.filter(e => e.geometry?.length > 2).map(e => {
+        const t = e.tags || {};
+        const h = parseFloat(t.height) || (t['building:levels'] ? parseFloat(t['building:levels']) * 4 : 0) || 8;
+        return {h, name:t.name || '', pts:e.geometry.map(g => [g.lon, g.lat])};
+      });
+      buildings.entities.suspendEvents();
+      buildings.entities.removeAll();
+      try { footprints.forEach(f => buildings.entities.add({
+        polygon:{ hierarchy:Cesium.Cartesian3.fromDegreesArray(f.pts.flat()), height:0, extrudedHeight:f.h,
+          material:Cesium.Color.fromCssColorString(f.name.startsWith('American Industrial') ? '#3a1730' : '#0d2a33').withAlpha(.92),
+          outline:true, outlineColor:Cesium.Color.fromCssColorString('#5ce1ff').withAlpha(.55) }
+      })); } finally { buildings.entities.resumeEvents(); }
+      placeTags();
+      return;
+    } catch (e) { /* try next mirror */ }
+  }
+  toast('Building outlines unavailable right now — tags still work.');
+}
+
+// ---- tags ----
+const tags = new Cesium.CustomDataSource('tags'); viewer.dataSources.add(tags);
+let photoreal = null, sampled = null;
+function baseHeight(p, i){
+  if (photoreal && sampled) return sampled[i];
+  const f = footprints.find(f => inPoly(p.lon, p.lat, f.pts));
+  return f ? f.h : 0;
+}
+function placeTags(){
+  tags.entities.removeAll();
+  places.forEach((p, i) => {
+    const col = Cesium.Color.fromCssColorString(CATS[p.cat].color);
+    const ground = (photoreal && sampled) ? sampled[i] - 2 : 0;
+    const top = baseHeight(p, i) + (p.startup ? 26 : 12) + p.stack * 14;
+    const show = p.startup ? undefined : new Cesium.DistanceDisplayCondition(0, 650);
+    p.entity = tags.entities.add({
+      id:p.id, position:Cesium.Cartesian3.fromDegrees(p.lon, p.lat, top),
+      properties:{pid:p.id},
+      point:{pixelSize:p.startup ? 9 : 6, color:col, outlineColor:Cesium.Color.BLACK, outlineWidth:1, disableDepthTestDistance:Number.POSITIVE_INFINITY, distanceDisplayCondition:show},
+      label:{ text:(p.hq ? '◆ ' : '') + p.name.toUpperCase(), font:(p.startup ? '600 13px' : '11px') + ' "JetBrains Mono", monospace',
+        fillColor:col, showBackground:true, backgroundColor:Cesium.Color.fromCssColorString('#020607').withAlpha(.78),
+        backgroundPadding:new Cesium.Cartesian2(7, 4), pixelOffset:new Cesium.Cartesian2(10, 0),
+        horizontalOrigin:Cesium.HorizontalOrigin.LEFT, verticalOrigin:Cesium.VerticalOrigin.CENTER,
+        disableDepthTestDistance:Number.POSITIVE_INFINITY, distanceDisplayCondition:show,
+        scaleByDistance:new Cesium.NearFarScalar(150, 1.05, 1600, .7) },
+      polyline:{ positions:Cesium.Cartesian3.fromDegreesArrayHeights([p.lon, p.lat, ground, p.lon, p.lat, top]),
+        width:1, material:col.withAlpha(.55), distanceDisplayCondition:show }
+    });
+  });
+  applyFilter();
+}
+
+// ---- list + filters ----
+const active = new Set(Object.keys(CATS));
+$('cats').innerHTML = Object.entries(CATS).map(([k, c]) => `<button class="chip" type="button" data-cat="${k}" aria-pressed="true"><i style="background:${c.color}"></i>${esc(c.label)}</button>`).join('');
+$('cats').addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b) return; const k = b.dataset.cat; active.has(k) ? active.delete(k) : active.add(k); b.setAttribute('aria-pressed', active.has(k)); applyFilter(); });
+$('search').addEventListener('input', applyFilter);
+function applyFilter(){
+  const q = $('search').value.trim().toLowerCase();
+  const hit = p => active.has(p.cat) && (!q || (p.name + ' ' + (p.what || p.note || '') + ' ' + (p.addr || '')).toLowerCase().includes(q));
+  places.forEach(p => { if (p.entity) p.entity.show = hit(p); });
+  if (sel && !hit(places.find(x => x.id === sel))) closeInfo(false);
+  const rows = places.filter(hit).sort((a, b) => (!!b.startup - !!a.startup) || a.d - b.d);
+  $('list').innerHTML = rows.map(p => `<li><button type="button" data-id="${esc(p.id)}" aria-current="${sel === p.id}"><i style="background:${CATS[p.cat].color}"></i><span>${esc(p.name)}</span><small>${p.d}m</small></button></li>`).join('')
+    + (active.has('startup') && !q ? `<li style="padding:10px 12px 4px;font:11px var(--mono);color:var(--dim)">ALSO IN DOGPATCH · NO CONFIRMED ADDRESS</li>` + NEARBY.map(n => `<li style="padding:6px 12px 8px;font-size:12px"><b>${esc(n.name)}</b> — ${esc(n.what)} <span style="color:var(--dim)">${esc(n.raised)} · ${esc(n.emp)} ppl · <a style="color:var(--cy)" href="${esc(n.src)}">source</a></span></li>`).join('') : '');
+}
+$('list').addEventListener('click', e => { const b = e.target.closest('button[data-id]'); if (b) select(b.dataset.id, true); });
+
+// ---- selection + info panel ----
+let sel = null;
+function row(k, v, big){ return v && v !== '—' ? `<dt>${k}</dt><dd${big ? ' class="big"' : ''}>${esc(v)}</dd>` : ''; }
+function select(id, fly){
+  const p = places.find(x => x.id === id); if (!p) return;
+  sel = id;
+  const gm = `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lon}`;
+  $('infoBody').innerHTML = `<p class="k">${esc(CATS[p.cat].label.toUpperCase())} · ${p.d} M FROM 615 22ND</p><h2>${esc(p.name)}</h2>`
+    + (p.startup
+      ? `<p class="what">${esc(p.what)}</p><dl>${row('RAISED', p.raised, true)}${row('STAGE', p.stage)}${row('INVESTORS', p.investors)}${row('EMPLOYEES', p.emp)}${row('FOUNDED', p.founded)}${row('PEOPLE', p.people)}${row('ADDRESS', p.addr)}</dl>`
+      : `<p class="what">${esc(p.note)}</p><dl>${row('ADDRESS', p.addr)}<dt>FUNDING</dt><dd style="color:var(--dim)">Local business — no public funding data</dd></dl>`)
+    + `<p style="display:flex;gap:14px;flex-wrap:wrap;margin:0 0 12px;font-size:13px">${p.web ? `<a href="${esc(p.web)}">Website</a>` : ''}<a href="${gm}">Google Maps</a></p>`
+    + (p.src ? `<div class="src">Sources, as of ${esc(p.asof)}:${p.src.map(([t, u]) => `<a href="${esc(u)}">${esc(t)}</a>`).join('')}</div>` : `<div class="src">Source: OpenStreetMap contributors</div>`);
+  $('info').classList.add('on');
+  document.querySelectorAll('#list button[data-id]').forEach(b => b.setAttribute('aria-current', b.dataset.id === id));
+  if (fly && p.entity) {
+    if (orbit) stopOrbit();
+    const pos = p.entity.position.getValue(Cesium.JulianDate.now());
+    viewer.camera.flyToBoundingSphere(new Cesium.BoundingSphere(pos, 40), {duration:1.6, offset:new Cesium.HeadingPitchRange(viewer.camera.heading, Cesium.Math.toRadians(-32), 260)});
+  }
+}
+function closeInfo(refocus){
+  const was = sel; $('info').classList.remove('on'); sel = null;
+  document.querySelectorAll('#list button[aria-current=true]').forEach(b => b.setAttribute('aria-current', 'false'));
+  if (refocus) (document.querySelector(`#list button[data-id="${was}"]`) || $('search')).focus();
+}
+$('close').addEventListener('click', () => closeInfo(true));
+viewer.screenSpaceEventHandler.setInputAction(m => {
+  const picked = scene.pick(m.position);
+  const id = picked?.id?.properties?.pid?.getValue?.();
+  if (id) select(id, false);
+}, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+viewer.screenSpaceEventHandler.setInputAction(m => {
+  const picked = scene.pick(m.endPosition);
+  viewer.canvas.style.cursor = picked?.id?.properties ? 'pointer' : '';
+}, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
+
+// ---- camera ----
+const home = (d = 2.2) => viewer.camera.flyToBoundingSphere(new Cesium.BoundingSphere(Cesium.Cartesian3.fromDegrees(HQ.lon, HQ.lat, 20), 200),
+  {duration:d, offset:new Cesium.HeadingPitchRange(Cesium.Math.toRadians(-25), Cesium.Math.toRadians(-38), 720)});
+$('bHome').addEventListener('click', () => { stopOrbit(); home(); });
+let orbit = false;
+const stopOrbit = () => { orbit = false; $('bOrbit').setAttribute('aria-pressed', 'false'); viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY); };
+$('bOrbit').addEventListener('click', () => {
+  if (orbit) return stopOrbit();
+  orbit = true; $('bOrbit').setAttribute('aria-pressed', 'true');
+  const c = Cesium.Cartesian3.fromDegrees(HQ.lon, HQ.lat, photoreal && sampled ? sampled[0] : 15);
+  viewer.camera.lookAt(c, new Cesium.HeadingPitchRange(viewer.camera.heading, Cesium.Math.toRadians(-35), 650));
+});
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+viewer.clock.onTick.addEventListener(() => { if (orbit) viewer.camera.rotateRight(reduce ? 0 : 0.0016); });
+scene.canvas.addEventListener('pointerdown', () => { if (orbit) stopOrbit(); });
+
+// ---- telemetry ----
+let lastT = 0;
+scene.postRender.addEventListener(() => {
+  const now = performance.now(); if (now - lastT < 200) return; lastT = now;
+  const c = viewer.camera.positionCartographic;
+  $('tLat').textContent = Cesium.Math.toDegrees(c.latitude).toFixed(5);
+  $('tLon').textContent = Cesium.Math.toDegrees(c.longitude).toFixed(5);
+  $('tAlt').textContent = Math.round(c.height) + ' m';
+  $('tHdg').textContent = Math.round(Cesium.Math.toDegrees(viewer.camera.heading)) + '°';
+  $('tClock').textContent = new Date().toISOString().slice(11, 19) + 'Z';
+});
+
+// ---- view modes (post-process) ----
+const MODES = {
+  NORMAL: null,
+  NVG: `uniform sampler2D colorTexture; in vec2 v_textureCoordinates;
+    void main(){ vec3 c = texture(colorTexture, v_textureCoordinates).rgb; float l = dot(c, vec3(.3,.59,.11));
+      float n = fract(sin(dot(v_textureCoordinates*czm_frameNumber, vec2(12.9898,78.233)))*43758.5453);
+      float v = 1. - .6*length(v_textureCoordinates-.5); out_FragColor = vec4(vec3(.15,1.,.35)*(l*1.6+.05+n*.06)*v, 1.); }`,
+  FLIR: `uniform sampler2D colorTexture; in vec2 v_textureCoordinates;
+    void main(){ vec3 c = texture(colorTexture, v_textureCoordinates).rgb; float l = clamp(dot(c, vec3(.3,.59,.11))*1.4, 0., 1.);
+      vec3 hot = mix(vec3(.05,.0,.15), vec3(.9,.1,.4), smoothstep(.1,.5,l)); hot = mix(hot, vec3(1.,.9,.3), smoothstep(.5,.9,l));
+      out_FragColor = vec4(hot, 1.); }`
+};
+let mode = 'NORMAL', stage = null;
+$('bMode').addEventListener('click', () => {
+  const keys = Object.keys(MODES); mode = keys[(keys.indexOf(mode) + 1) % keys.length];
+  if (stage) { scene.postProcessStages.remove(stage); stage = null; }
+  if (MODES[mode]) stage = scene.postProcessStages.add(new Cesium.PostProcessStage({fragmentShader:MODES[mode]}));
+  $('bMode').textContent = 'VIEW: ' + mode;
+});
+
+// ---- photoreal (Google 3D Tiles via Cesium ion) ----
+let gen = 0;
+async function loadPhotoreal(token){
+  const my = ++gen;
+  if (orbit) stopOrbit();
+  try {
+    Cesium.Ion.defaultAccessToken = token;
+    const ts = await Cesium.Cesium3DTileset.fromIonAssetId(2275207, {maximumScreenSpaceError:8, showCreditsOnScreen:true});
+    if (photoreal) scene.primitives.remove(photoreal);
+    photoreal = scene.primitives.add(ts);
+    globe.show = false; buildings.show = false;
+    $('bPhoto').textContent = 'PHOTOREAL ✓'; $('bPhoto').classList.remove('hot');
+    toast('Photoreal tiles loading…');
+    // put each tag above the actual roof once tiles stream in
+    setTimeout(async () => {
+      try {
+        const carts = places.map(p => Cesium.Cartographic.fromDegrees(p.lon, p.lat));
+        if (my !== gen || !photoreal) return;
+        const out = await scene.sampleHeightMostDetailed(carts, tags.entities.values);
+        if (my !== gen || !photoreal) return;
+        const fallback = -26;
+        sampled = out.map(c => (c && Number.isFinite(c.height)) ? c.height : fallback);
+        placeTags();
+      } catch (e) { if (my === gen && photoreal) { sampled = places.map(() => -26); placeTags(); } }
+    }, 2500);
+    sampled = places.map(() => -26); placeTags();
+    return true;
+  } catch (e) {
+    Cesium.Ion.defaultAccessToken = '';
+    toast('That token didn’t work. Check the asset is added to your account and this URL is allowed.', 6000);
+    return false;
+  }
+}
+function useTactical(){
+  gen++; if (orbit) stopOrbit(); Cesium.Ion.defaultAccessToken = '';
+  if (photoreal) { scene.primitives.remove(photoreal); photoreal = null; }
+  sampled = null; globe.show = true; buildings.show = true; placeTags();
+  $('bPhoto').textContent = 'PHOTOREAL'; $('bPhoto').classList.add('hot');
+}
+const dlg = $('dlg');
+const closeDlg = () => { if (!dlg.classList.contains('on')) return; dlg.classList.remove('on'); $('bPhoto').focus(); };
+$('bPhoto').addEventListener('click', () => { $('tok').value = store.get('ionToken') || ''; dlg.classList.add('on'); $('tok').focus(); });
+$('tokCancel').addEventListener('click', closeDlg);
+$('tokClear').addEventListener('click', () => { store.set('ionToken', ''); closeDlg(); useTactical(); });
+dlg.addEventListener('keydown', e => {
+  if (e.key !== 'Tab') return;
+  const f = [...dlg.querySelectorAll('a,input,button')], first = f[0], last = f[f.length - 1];
+  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+});
+$('tokSave').addEventListener('click', async () => {
+  const t = $('tok').value.trim(); if (!t) return;
+  closeDlg();
+  if (await loadPhotoreal(t)) store.set('ionToken', t);
+});
+addEventListener('keydown', e => { if (e.key === 'Escape') closeDlg(); });
+
+// ---- boot ----
+placeTags();
+home(0);
+loadBuildings();
+const saved = window.ION_TOKEN || store.get('ionToken');
+if (saved) loadPhotoreal(saved);
+if (!matchMedia('(max-width:760px)').matches) setTimeout(() => select('moss', false), 600);
+window.__dogpatch = {viewer, places, select};
+}
+</script>
+</body>
+</html>
