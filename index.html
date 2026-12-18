@@ -295,8 +295,8 @@ scene.screenSpaceCameraController.minimumZoomDistance = 25;
 
 // ---- tactical base: dark streets + grid ----
 const darkLayer = new Cesium.ImageryLayer(new Cesium.UrlTemplateImageryProvider({
-  url:'https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}.png', subdomains:'abcd', maximumLevel:19,
-  credit:'© OpenStreetMap contributors © CARTO'
+  url:'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', maximumLevel:16,
+  credit:'Esri, HERE, Garmin, © OpenStreetMap contributors'
 }));
 const gridLayer = new Cesium.ImageryLayer(new Cesium.GridImageryProvider({
   cells:8, color:Cesium.Color.fromCssColorString('#5ce1ff').withAlpha(.25), glowColor:Cesium.Color.TRANSPARENT,
@@ -308,29 +308,38 @@ viewer.imageryLayers.add(darkLayer); viewer.imageryLayers.add(gridLayer);
 const buildings = new Cesium.CustomDataSource('buildings'); viewer.dataSources.add(buildings);
 let footprints = [];
 const inPoly = (x, y, pts) => { let c=false; for (let i=0,j=pts.length-1;i<pts.length;j=i++){ const [xi,yi]=pts[i],[xj,yj]=pts[j]; if(((yi>y)!==(yj>y)) && x < (xj-xi)*(y-yi)/(yj-yi)+xi) c=!c; } return c; };
+function drawBuildings(els){
+  footprints = els.filter(e => e.geometry?.length > 2).map(e => {
+    const t = e.tags || {};
+    const h = parseFloat(t.height) || (t['building:levels'] ? parseFloat(t['building:levels']) * 4 : 0) || 8;
+    return {h, name:t.name || '', pts:e.geometry.map(g => [g.lon, g.lat])};
+  });
+  buildings.entities.suspendEvents();
+  buildings.entities.removeAll();
+  try { footprints.forEach(f => buildings.entities.add({
+    polygon:{ hierarchy:Cesium.Cartesian3.fromDegreesArray(f.pts.flat()), height:0, extrudedHeight:f.h,
+      material:Cesium.Color.fromCssColorString(f.name.startsWith('American Industrial') ? '#3a1730' : '#0d2a33').withAlpha(.92),
+      outline:true, outlineColor:Cesium.Color.fromCssColorString('#5ce1ff').withAlpha(.55) }
+  })); } finally { buildings.entities.resumeEvents(); }
+  placeTags();
+}
 async function loadBuildings(){
+  // 1) snapshot baked into the repo by a GitHub Action, 2) this browser's cache, 3) live Overpass (slow)
+  try { const r = await fetch('buildings.json', {cache:'no-cache'}); if (r.ok) { const j = await r.json(); if (j.elements?.length) return drawBuildings(j.elements); } } catch {}
+  try { const c = JSON.parse(store.get('osmBuildings') || 'null'); if (c?.length) return drawBuildings(c); } catch {}
+  toast('Loading building outlines from OpenStreetMap… (can take ~30 s)', 30000);
   const q = `[out:json][timeout:60];way["building"](around:460,${HQ.lat},${HQ.lon});out tags geom;`;
   const hosts = ['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
   for (const h of hosts) {
     try {
-      const ac = new AbortController(), to = setTimeout(() => ac.abort(), 15000);
+      const ac = new AbortController(), to = setTimeout(() => ac.abort(), 75000);
       const r = await fetch(h, {method:'POST', body:'data='+encodeURIComponent(q), headers:{'Content-Type':'application/x-www-form-urlencoded'}, signal:ac.signal});
       clearTimeout(to);
       if (!r.ok) continue;
       const j = await r.json();
-      footprints = j.elements.filter(e => e.geometry?.length > 2).map(e => {
-        const t = e.tags || {};
-        const h = parseFloat(t.height) || (t['building:levels'] ? parseFloat(t['building:levels']) * 4 : 0) || 8;
-        return {h, name:t.name || '', pts:e.geometry.map(g => [g.lon, g.lat])};
-      });
-      buildings.entities.suspendEvents();
-      buildings.entities.removeAll();
-      try { footprints.forEach(f => buildings.entities.add({
-        polygon:{ hierarchy:Cesium.Cartesian3.fromDegreesArray(f.pts.flat()), height:0, extrudedHeight:f.h,
-          material:Cesium.Color.fromCssColorString(f.name.startsWith('American Industrial') ? '#3a1730' : '#0d2a33').withAlpha(.92),
-          outline:true, outlineColor:Cesium.Color.fromCssColorString('#5ce1ff').withAlpha(.55) }
-      })); } finally { buildings.entities.resumeEvents(); }
-      placeTags();
+      const slim = j.elements.map(e => ({tags:{name:e.tags?.name, height:e.tags?.height, 'building:levels':e.tags?.['building:levels']}, geometry:e.geometry?.map(g => ({lat:+g.lat.toFixed(6), lon:+g.lon.toFixed(6)}))}));
+      store.set('osmBuildings', JSON.stringify(slim));
+      drawBuildings(slim); $('toast').classList.remove('on');
       return;
     } catch (e) { /* try next mirror */ }
   }
