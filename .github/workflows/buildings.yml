@@ -2,7 +2,7 @@ name: Refresh building outlines
 on:
   workflow_dispatch:
   push:
-    paths: ['.github/workflows/buildings.yml']
+    paths: ['.github/workflows/buildings.yml', 'scripts/fetch_buildings.py']
   schedule:
     - cron: '17 9 1 * *'
 permissions:
@@ -11,25 +11,9 @@ jobs:
   fetch:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Fetch OSM buildings around 615 22nd St
-        run: |
-          Q='[out:json][timeout:120];way["building"](around:460,37.757872,-122.387696);out tags geom;'
-          for h in https://overpass-api.de/api/interpreter https://overpass.kumi.systems/api/interpreter; do
-            curl -sf --max-time 180 --data-urlencode "data=$Q" "$h" -o raw.json && break
-          done
-          python3 - <<'PY'
-          import json
-          j = json.load(open('raw.json'))
-          keep = ('name', 'height', 'building:levels')
-          els = [{'tags': {k: e['tags'][k] for k in keep if k in e.get('tags', {})},
-                  'geometry': [{'lat': round(g['lat'], 6), 'lon': round(g['lon'], 6)} for g in e['geometry']]}
-                 for e in j['elements'] if len(e.get('geometry', [])) > 2]
-          assert els, 'no buildings returned'
-          json.dump({'source': 'OpenStreetMap contributors (ODbL)', 'elements': els}, open('buildings.json', 'w'), separators=(',', ':'))
-          print(len(els), 'buildings')
-          PY
-          rm raw.json
+        run: python3 scripts/fetch_buildings.py
       - name: Commit
         run: |
           git config user.name "github-actions[bot]"
